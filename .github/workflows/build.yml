@@ -3,6 +3,7 @@ name: Build Play Store Release AAB & APK
 on:
   push:
     branches: [ master ]
+  workflow_dispatch:
 
 jobs:
   build:
@@ -27,6 +28,16 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Cache Gradle Dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
@@ -45,6 +56,9 @@ jobs:
           RAW_KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           RAW_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
+          mkdir -p ~/.gradle/init.d
+          cp .github/maven-mirror.gradle ~/.gradle/init.d/maven-mirror.gradle
+
           python3 - << 'PYEOF'
           import os, json, base64, hashlib, subprocess
 
@@ -78,7 +92,7 @@ jobs:
 
           cd android
           chmod +x gradlew
-          ./gradlew bundleRelease assembleRelease
+          ./gradlew bundleRelease assembleRelease --max-workers=2
           rm -f app/release-key.keystore keystore.properties
 
       - name: Upload Play Store AAB (For Google Play Console)
