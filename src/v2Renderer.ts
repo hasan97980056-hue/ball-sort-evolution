@@ -95,6 +95,40 @@ export interface RenderContextState {
     hiddenSlots: Set<string>;
 }
 
+interface BokehOrb {
+    nx: number;
+    ny: number;
+    radius: number;
+    speedY: number;
+    phase: number;
+    alpha: number;
+}
+
+const AMBIENT_BOKEH: BokehOrb[] = Array.from({ length: 16 }, (_, i) => ({
+    nx: ((i * 37) % 97) / 100,
+    ny: ((i * 53) % 97) / 100,
+    radius: 14 + (i % 5) * 10,
+    speedY: 0.004 + (i % 4) * 0.0018,
+    phase: i * 1.1,
+    alpha: 0.035 + (i % 3) * 0.018,
+}));
+
+function fillRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.lineTo(x + w - rad, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+    ctx.lineTo(x + w, y + h - rad);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+    ctx.lineTo(x + rad, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+    ctx.lineTo(x, y + rad);
+    ctx.quadraticCurveTo(x, y, x + rad, y);
+    ctx.closePath();
+    ctx.fill();
+}
+
 export class EvolutionCanvasFX {
     public particles: Particle[] = [];
     public floatingTexts: FloatingText[] = [];
@@ -115,13 +149,16 @@ export class EvolutionCanvasFX {
     }
 
     public spawnFloatingText(x: number, y: number, text: string, color: string = '#FFE066', scale: number = 1): void {
+        // Keep floating text strictly away from screen edges
+        const safeX = Math.max(76, Math.min(window.innerWidth - 76, x));
+        const safeY = Math.max(32, y);
         this.floatingTexts.push({
-            x,
-            y,
+            x: safeX,
+            y: safeY,
             text,
             color,
             alpha: 1,
-            vy: -1.15,
+            vy: -1.1,
             scale,
         });
     }
@@ -149,22 +186,18 @@ export class EvolutionCanvasFX {
     public spawnTubeCelebration(rect: TubeRect, colorId: number): void {
         const pal = BALL_PALETTE[colorId] || BALL_PALETTE[1];
         const cx = rect.x + rect.width / 2;
-        const cy = rect.y + rect.height * 0.25;
-        this.spawnBurst(cx, cy, pal.glow, 18, 'star');
-        this.spawnBurst(cx, cy, '#FFFFFF', 10, 'circle');
-        this.triggerShake(4.5);
+        const cy = rect.y + 4;
+        this.spawnBurst(cx, cy, pal.glow, 22, 'star');
+        this.spawnBurst(cx, cy, '#FFFFFF', 12, 'circle');
+        this.triggerShake(4.2);
     }
 
     public spawnIceShatter(rect: TubeRect): void {
         const cx = rect.x + rect.width / 2;
         const cy = rect.y + rect.height * 0.55;
-        this.spawnBurst(cx, cy, '#B8F3FF', 20, 'shard');
-        this.spawnFloatingText(cx, rect.y - 8, '❄️ ICE SHATTERED!', '#9BF6FF', 0.95);
+        this.spawnBurst(cx, cy, '#B8F3FF', 22, 'shard');
+        this.spawnFloatingText(cx, rect.y - 16, '❄️ ICE SHATTERED!', '#9BF6FF', 0.95);
         this.triggerShake(5.5);
-    }
-
-    public hasActiveFX(): boolean {
-        return this.particles.length > 0 || this.floatingTexts.length > 0 || this.squashes.length > 0 || this.shakePower > 0.25;
     }
 
     public getShakeOffset(): { ox: number; oy: number } {
@@ -243,7 +276,7 @@ export class EvolutionCanvasFX {
             ctx.font = `900 ${Math.round(16 * ft.scale)}px system-ui, -apple-system, sans-serif`;
             ctx.textAlign = 'center';
             ctx.lineWidth = 4;
-            ctx.strokeStyle = 'rgba(10, 6, 28, 0.85)';
+            ctx.strokeStyle = 'rgba(10, 6, 28, 0.88)';
             ctx.strokeText(ft.text, ft.x, ft.y);
             ctx.fillStyle = ft.color;
             ctx.fillText(ft.text, ft.x, ft.y);
@@ -259,21 +292,24 @@ export function computeTubeRects(totalTubes: number, width: number, height: numb
     const row2Count = rows === 1 ? 0 : totalTubes - row1Count;
     const maxCols = Math.max(row1Count, row2Count, 3);
 
-    const sidePad = Math.max(14, width * 0.04);
+    const sidePad = maxCols >= 6 ? 10 : Math.max(14, width * 0.04);
     const usableW = Math.max(200, width - sidePad * 2);
-    const gapX = Math.max(10, Math.min(20, usableW * 0.032));
+    const gapX = maxCols >= 6
+        ? Math.max(8, Math.min(12, usableW * 0.024))
+        : Math.max(12, Math.min(20, usableW * 0.036));
     const maxTubeWByWidth = (usableW - gapX * (maxCols - 1)) / maxCols;
 
-    const usableH = Math.max(240, height - 36);
-    const rowGapY = rows === 2 ? Math.max(28, Math.min(48, usableH * 0.09)) : 0;
-    const maxTubeHByHeight = rows === 1 ? usableH * 0.62 : (usableH - rowGapY - 34) / 2;
+    const topClearance = 44; // Space for lifted hovering ball + seal cork
+    const usableH = Math.max(240, height - topClearance - 18);
+    const rowGapY = rows === 2 ? Math.max(38, Math.min(54, usableH * 0.11)) : 0;
+    const maxTubeHByHeight = rows === 1 ? usableH * 0.64 : (usableH - rowGapY) / 2;
 
-    const tubeW = Math.max(38, Math.min(64, maxTubeWByWidth, maxTubeHByHeight / 3.45));
-    const tubeH = Math.min(maxTubeHByHeight, tubeW * 3.55);
-    const ballRadius = Math.min((tubeW - 10) / 2, (tubeH - 18) / (TUBE_CAPACITY * 2 + 0.35));
+    const tubeW = Math.max(38, Math.min(62, maxTubeWByWidth, maxTubeHByHeight / 3.4));
+    const tubeH = Math.min(maxTubeHByHeight, tubeW * 3.5);
+    const ballRadius = Math.min((tubeW - 9) / 2, (tubeH - 16) / (TUBE_CAPACITY * 2 + 0.35));
 
     const totalGridH = rows === 1 ? tubeH : tubeH * 2 + rowGapY;
-    const startY = Math.max(28, (height - totalGridH) / 2 + 8);
+    const startY = Math.max(topClearance, (height - totalGridH) / 2 + 12);
 
     const placeRow = (count: number, y: number) => {
         const rowW = count * tubeW + (count - 1) * gapX;
@@ -300,7 +336,7 @@ export function computeTubeRects(totalTubes: number, width: number, height: numb
 export function getSlotCenter(rect: TubeRect, slotIdx: number, lifted: boolean = false): { x: number; y: number } {
     const cx = rect.x + rect.width / 2;
     if (lifted) {
-        return { x: cx, y: rect.y - rect.ballRadius - 10 };
+        return { x: cx, y: rect.y - rect.ballRadius - 12 };
     }
     const bottomPad = rect.ballRadius + 7;
     const stepY = rect.ballRadius * 2.02;
@@ -310,7 +346,7 @@ export function getSlotCenter(rect: TubeRect, slotIdx: number, lifted: boolean =
     };
 }
 
-function drawStylizedBall(
+export function drawStylizedBall(
     ctx: CanvasRenderingContext2D,
     cx: number,
     cy: number,
@@ -325,6 +361,7 @@ function drawStylizedBall(
         colorblindMode: boolean;
         sx?: number;
         sy?: number;
+        liftedHalo?: boolean;
         now: number;
     }
 ): void {
@@ -337,7 +374,7 @@ function drawStylizedBall(
 
     if (opts.isMystery) {
         const grad = ctx.createRadialGradient(-radius * 0.3, -radius * 0.3, radius * 0.1, 0, 0, radius);
-        grad.addColorStop(0, '#5A4A8A');
+        grad.addColorStop(0, '#625096');
         grad.addColorStop(0.65, '#271E47');
         grad.addColorStop(1, '#110C24');
         ctx.beginPath();
@@ -345,10 +382,10 @@ function drawStylizedBall(
         ctx.fillStyle = grad;
         ctx.fill();
         ctx.lineWidth = 1.6;
-        ctx.strokeStyle = 'rgba(180, 150, 255, 0.7)';
+        ctx.strokeStyle = 'rgba(192, 165, 255, 0.75)';
         ctx.stroke();
 
-        ctx.fillStyle = '#E6D6FF';
+        ctx.fillStyle = '#EAE0FF';
         ctx.font = `900 ${Math.round(radius * 1.15)}px system-ui, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -358,6 +395,23 @@ function drawStylizedBall(
     }
 
     const pal = BALL_PALETTE[colorId] || BALL_PALETTE[1];
+
+    if (opts.liftedHalo) {
+        const pulse = 0.38 + 0.22 * Math.sin(opts.now * 0.01);
+        ctx.beginPath();
+        ctx.arc(0, 0, radius + 5, 0, Math.PI * 2);
+        ctx.strokeStyle = pal.glow;
+        ctx.globalAlpha = pulse;
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+    }
+
+    // Contact shadow for 3D depth
+    ctx.beginPath();
+    ctx.ellipse(0, radius * 0.78, radius * 0.65, radius * 0.22, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.fill();
 
     // Base 3D sphere gradient
     const grad = ctx.createRadialGradient(-radius * 0.32, -radius * 0.34, radius * 0.08, 0, 0, radius);
@@ -370,19 +424,18 @@ function drawStylizedBall(
     ctx.fillStyle = grad;
     ctx.fill();
 
-    // Pack-specific AAA polish
     if (pack.style === 'planet') {
         ctx.save();
         ctx.rotate(-0.35);
-        ctx.strokeStyle = 'rgba(255,255,255,0.65)';
-        ctx.lineWidth = Math.max(1.5, radius * 0.11);
+        ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+        ctx.lineWidth = Math.max(1.5, radius * 0.12);
         ctx.beginPath();
-        ctx.ellipse(0, 0, radius * 1.04, radius * 0.34, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, radius * 1.05, radius * 0.34, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
     } else if (pack.style === 'gem') {
-        ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = 'rgba(255,255,255,0.62)';
+        ctx.lineWidth = 1.3;
         ctx.beginPath();
         for (let i = 0; i < 6; i++) {
             const a = (Math.PI / 3) * i - Math.PI / 6;
@@ -395,42 +448,40 @@ function drawStylizedBall(
         ctx.stroke();
     } else if (pack.style === 'billiard') {
         ctx.beginPath();
-        ctx.arc(0, 0, radius * 0.44, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(255,255,255,0.92)';
+        ctx.arc(0, 0, radius * 0.45, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.94)';
         ctx.fill();
         ctx.fillStyle = '#181826';
-        ctx.font = `900 ${Math.round(radius * 0.65)}px system-ui, sans-serif`;
+        ctx.font = `900 ${Math.round(radius * 0.66)}px system-ui, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(String(colorId), 0, 0.5);
     } else if (pack.style === 'neon') {
         ctx.beginPath();
         ctx.arc(0, 0, radius * 0.68, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(255,255,255,0.75)';
-        ctx.lineWidth = Math.max(1.5, radius * 0.12);
+        ctx.strokeStyle = 'rgba(255,255,255,0.82)';
+        ctx.lineWidth = Math.max(1.6, radius * 0.13);
         ctx.stroke();
     }
 
     // Specular glossy highlight
     ctx.beginPath();
     ctx.ellipse(-radius * 0.3, -radius * 0.34, radius * 0.32, radius * 0.18, -0.55, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.52)';
+    ctx.fillStyle = 'rgba(255,255,255,0.54)';
     ctx.fill();
 
-    // Colorblind high-contrast symbol
     if (opts.colorblindMode) {
         const sym = COLORBLIND_SYMBOLS[colorId] || '●';
         ctx.font = `900 ${Math.round(radius * 0.9)}px system-ui, sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.lineWidth = 3;
-        ctx.strokeStyle = 'rgba(0,0,0,0.72)';
+        ctx.strokeStyle = 'rgba(0,0,0,0.75)';
         ctx.strokeText(sym, 0, 1);
         ctx.fillStyle = '#FFFFFF';
         ctx.fillText(sym, 0, 1);
     }
 
-    // Bomb countdown overlay
     if (opts.isBomb) {
         const pulse = 0.55 + 0.45 * Math.sin(opts.now * 0.012);
         ctx.beginPath();
@@ -441,7 +492,7 @@ function drawStylizedBall(
 
         ctx.beginPath();
         ctx.arc(0, 0, radius * 0.48, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(20, 6, 14, 0.86)';
+        ctx.fillStyle = 'rgba(20, 6, 14, 0.88)';
         ctx.fill();
         ctx.fillStyle = opts.bombMovesLeft <= 5 ? '#FF4D5E' : '#FFE066';
         ctx.font = `900 ${Math.round(radius * 0.68)}px system-ui, sans-serif`;
@@ -450,7 +501,6 @@ function drawStylizedBall(
         ctx.fillText(String(opts.bombMovesLeft), 0, 1);
     }
 
-    // Ice-locked frost overlay
     if (opts.isIce) {
         const iceGrad = ctx.createLinearGradient(-radius, -radius, radius, radius);
         iceGrad.addColorStop(0, 'rgba(210, 250, 255, 0.72)');
@@ -464,14 +514,13 @@ function drawStylizedBall(
         ctx.lineWidth = 2;
         ctx.stroke();
 
-        // Frost crack lines
         ctx.beginPath();
         ctx.moveTo(-radius * 0.55, -radius * 0.35);
         ctx.lineTo(0, -radius * 0.05);
         ctx.lineTo(radius * 0.45, -radius * 0.4);
         ctx.moveTo(0, -radius * 0.05);
         ctx.lineTo(-radius * 0.25, radius * 0.52);
-        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+        ctx.strokeStyle = 'rgba(255,255,255,0.88)';
         ctx.lineWidth = 1.4;
         ctx.stroke();
     }
@@ -489,6 +538,43 @@ function traceTubePath(ctx: CanvasRenderingContext2D, rect: TubeRect): void {
     ctx.lineTo(rect.x + rect.width, lipY);
 }
 
+function drawSolvedTubeSeal(ctx: CanvasRenderingContext2D, rect: TubeRect, colorId: number): void {
+    const pal = BALL_PALETTE[colorId] || BALL_PALETTE[1];
+    const capW = rect.width * 0.74;
+    const capH = 12;
+    const capX = rect.x + (rect.width - capW) / 2;
+    const capY = rect.y - 6;
+
+    ctx.save();
+    ctx.shadowColor = pal.glow;
+    ctx.shadowBlur = 12;
+    const grad = ctx.createLinearGradient(capX, capY, capX + capW, capY + capH);
+    grad.addColorStop(0, pal.light);
+    grad.addColorStop(0.5, pal.main);
+    grad.addColorStop(1, pal.dark);
+    ctx.fillStyle = grad;
+    fillRoundedRect(ctx, capX, capY, capW, capH, 5);
+
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+
+    // Crisp white checkmark on the seal
+    const cx = rect.x + rect.width / 2;
+    const cy = capY + capH / 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 4.5, cy);
+    ctx.lineTo(cx - 1.2, cy + 3);
+    ctx.lineTo(cx + 4.8, cy - 3);
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.restore();
+}
+
 export function renderEvolutionScene(
     ctx: CanvasRenderingContext2D,
     width: number,
@@ -500,13 +586,27 @@ export function renderEvolutionScene(
 ): void {
     ctx.save();
 
-    // 1. Rich Studio Theme Background + Fever Pulse
+    // 1. Studio Theme Gradient Background
     const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
     bgGrad.addColorStop(0, state.theme.bgTop);
     bgGrad.addColorStop(0.55, state.theme.bgMid);
     bgGrad.addColorStop(1, state.theme.bgBottom);
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, width, height);
+
+    // Subtle AAA Ambient Drifting Bokeh
+    const tSec = now * 0.001;
+    for (const orb of AMBIENT_BOKEH) {
+        const bx = ((orb.nx + Math.sin(tSec * 0.25 + orb.phase) * 0.025) % 1) * width;
+        const by = (((orb.ny - tSec * orb.speedY) % 1) + 1) % 1 * height;
+        ctx.save();
+        ctx.globalAlpha = orb.alpha;
+        ctx.fillStyle = state.theme.accent;
+        ctx.beginPath();
+        ctx.arc(bx, by, orb.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+    }
 
     if (state.comboMultiplier >= 2) {
         const glowAlpha = 0.08 + 0.05 * Math.sin(now * 0.01);
@@ -532,13 +632,11 @@ export function renderEvolutionScene(
         const isHintFrom = state.hintMove?.from === t;
         const isHintTo = state.hintMove?.to === t;
 
-        // Tube Glass Fill
         ctx.save();
         traceTubePath(ctx, rect);
         ctx.fillStyle = state.theme.tubeGlass;
         ctx.fill();
 
-        // Solved tube aura or Portal glow or Selection glow
         let strokeColor = state.theme.tubeRim;
         let lineWidth = 2.2;
         if (state.tubeStyle.style === 'gold') strokeColor = '#FFD166';
@@ -586,7 +684,6 @@ export function renderEvolutionScene(
         ctx.lineWidth = 2;
         ctx.stroke();
 
-        // Portal color filter dot indicator at bottom
         if (portalColor !== undefined) {
             const pPal = BALL_PALETTE[portalColor] || BALL_PALETTE[1];
             ctx.beginPath();
@@ -599,12 +696,12 @@ export function renderEvolutionScene(
         }
         ctx.restore();
 
-        // Draw balls inside this tube
         for (let b = 0; b < tube.length; b++) {
             if (state.hiddenSlots.has(`${t}:${b}`)) continue;
             const isTop = b === tube.length - 1;
             const lifted = isSelected && isTop;
             const pos = getSlotCenter(rect, b, lifted);
+            const hoverY = lifted ? Math.sin(now * 0.008) * 3.5 : 0;
             const { sx, sy } = fx.getSquashScale(t, b, now);
 
             const colorId = tube[b];
@@ -612,7 +709,7 @@ export function renderEvolutionScene(
             const isIce = Boolean(state.mech.iceLocked[t]?.[b]);
             const isBomb = !state.mech.bombDefused && state.mech.bombColor === colorId && !isMystery;
 
-            drawStylizedBall(ctx, pos.x, pos.y, rect.ballRadius, colorId, state.ballPack, {
+            drawStylizedBall(ctx, pos.x, pos.y + hoverY, rect.ballRadius, colorId, state.ballPack, {
                 isMystery,
                 isIce,
                 isBomb,
@@ -620,14 +717,15 @@ export function renderEvolutionScene(
                 colorblindMode: state.colorblindMode,
                 sx,
                 sy,
+                liftedHalo: lifted,
                 now,
             });
         }
 
-        // Specular vertical glass streak on top of balls
+        // Specular glass streak
         ctx.save();
         ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-        ctx.lineWidth = 2.6;
+        ctx.lineWidth = 2.5;
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(rect.x + 6, rect.y + 16);
@@ -635,21 +733,24 @@ export function renderEvolutionScene(
         ctx.stroke();
         ctx.restore();
 
-        // Hint badge above tube
+        // 3D Glowing Cork Seal when tube is solved
+        if (isSolved && tube.length > 0 && !state.hiddenSlots.has(`${t}:${TUBE_CAPACITY - 1}`)) {
+            drawSolvedTubeSeal(ctx, rect, tube[0]);
+        }
+
         if (isHintFrom || isHintTo) {
             ctx.save();
             ctx.font = '900 11px system-ui, sans-serif';
             ctx.textAlign = 'center';
             ctx.fillStyle = isHintFrom ? '#FFE066' : '#52FFA8';
-            ctx.fillText(isHintFrom ? 'PICK' : 'DROP', rect.x + rect.width / 2, rect.y - 10);
+            ctx.fillText(isHintFrom ? 'PICK' : 'DROP', rect.x + rect.width / 2, rect.y - 12);
             ctx.restore();
         }
     }
 
-    // 3. Draw Flying Parabolic Arc Balls
+    // 3. Flying Parabolic Arc Balls
     for (const fly of state.flyingBalls) {
         const rawT = Math.max(0, Math.min(1, (now - fly.startTime) / fly.durationMs));
-        // Smooth ease-out-cubic
         const t = 1 - Math.pow(1 - rawT, 3);
         const inv = 1 - t;
         const x = inv * inv * fly.fromX + 2 * inv * t * fly.ctrlX + t * t * fly.toX;
@@ -670,7 +771,74 @@ export function renderEvolutionScene(
         });
     }
 
-    // 4. Particles & Floating Popups
     fx.stepAndDraw(ctx, now);
     ctx.restore();
+}
+
+export function renderLabPreviewCanvas(
+    canvas: HTMLCanvasElement,
+    kind: 'ball' | 'tube',
+    config: BallPackConfig | TubeStyleConfig,
+    theme: ThemeConfig
+): void {
+    const w = 132;
+    const h = 58;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${h}px`;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    if (kind === 'ball') {
+        const pack = config as BallPackConfig;
+        const sampleColors = [1, 2, 4, 3];
+        sampleColors.forEach((cid, idx) => {
+            drawStylizedBall(ctx, 20 + idx * 30, 30, 12.5, cid, pack, {
+                isMystery: false,
+                isIce: false,
+                isBomb: false,
+                bombMovesLeft: 0,
+                colorblindMode: false,
+                now: 0,
+            });
+        });
+    } else {
+        const styleCfg = config as TubeStyleConfig;
+        const previewRect: TubeRect = { x: 52, y: 6, width: 28, height: 48, ballRadius: 9 };
+        let stroke = theme.tubeRim;
+        if (styleCfg.style === 'gold') stroke = '#FFD166';
+        else if (styleCfg.style === 'cyber') stroke = '#3DF0FF';
+        else if (styleCfg.style === 'prism') stroke = '#E0FBFC';
+
+        ctx.save();
+        traceTubePath(ctx, previewRect);
+        ctx.fillStyle = 'rgba(255,255,255,0.1)';
+        ctx.fill();
+        ctx.shadowColor = stroke;
+        ctx.shadowBlur = 10;
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        ctx.beginPath();
+        ctx.ellipse(previewRect.x + previewRect.width / 2, previewRect.y + 5, previewRect.width / 2 + 1, 3.2, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        const defaultPack: BallPackConfig = { id: 'glossy_3d', name: '', cost: 0, style: 'glossy' };
+        drawStylizedBall(ctx, 66, 43, 8.5, 4, defaultPack, {
+            isMystery: false, isIce: false, isBomb: false, bombMovesLeft: 0, colorblindMode: false, now: 0,
+        });
+        drawStylizedBall(ctx, 66, 26, 8.5, 2, defaultPack, {
+            isMystery: false, isIce: false, isBomb: false, bombMovesLeft: 0, colorblindMode: false, now: 0,
+        });
+        ctx.restore();
+    }
 }

@@ -66,7 +66,14 @@ export interface EvolutionMetaState {
     dailyCompletedDates: string[];
     bestDailyMoves: Record<string, number>;
     totalWins: number;
+    levelStars: Record<number, number>;
+    starChestProgress: number;
+    starChestsOpened: number;
+    bestComboEver: number;
 }
+
+export const STAR_CHEST_TARGET = 5;
+export const STAR_CHEST_REWARD_COINS = 300;
 
 export const COLORBLIND_SYMBOLS: Record<number, string> = {
     1: '▲',
@@ -108,6 +115,7 @@ export const TUBE_STYLES: TubeStyleConfig[] = [
 export const STREAK_REWARDS = [150, 250, 400, 600, 850, 1200, 2000];
 
 const META_STORAGE_KEY = 'bse_evolution_meta_v2';
+const MECH_SESSION_KEY = 'bse_campaign_mech_v2';
 
 export function isTubeComplete(tube: number[]): boolean {
     if (tube.length !== TUBE_CAPACITY) return false;
@@ -140,27 +148,24 @@ export function createEvolutionMechanics(
         for (let t = 0; t < board.length; t++) {
             const tube = board[t];
             if (tube.length <= 1) continue;
-            // Hide bottom 2 balls; reveal dynamically when uncovered
             for (let i = 0; i < Math.min(2, tube.length - 1); i++) {
                 mysteryHidden[t][i] = true;
             }
         }
     } else if (twist === 'ice') {
-        // Freeze 2 lower balls across distinct non-empty tubes
         const nonEmpty = board
             .map((t, idx) => ({ idx, len: t.length }))
             .filter(x => x.len >= 3);
         let frozen = 0;
         for (let k = 0; k < nonEmpty.length && frozen < 2; k++) {
             const pick = nonEmpty[Math.floor(rng() * nonEmpty.length)];
-            const pos = 1; // 2nd ball from bottom so player has room to solve 1 tube first
+            const pos = 1;
             if (!iceLocked[pick.idx][pos]) {
                 iceLocked[pick.idx][pos] = true;
                 frozen++;
             }
         }
     } else if (twist === 'portal') {
-        // Assign 1 empty tube to accept only a specific target color
         const emptyIndices = board
             .map((t, idx) => (t.length === 0 ? idx : -1))
             .filter(idx => idx >= 0);
@@ -202,6 +207,42 @@ export function cloneMechanics(mech: EvolutionMechanicsState): EvolutionMechanic
     };
 }
 
+export function saveActiveCampaignMech(level: number, mech: EvolutionMechanicsState, initialMech: EvolutionMechanicsState): void {
+    try {
+        localStorage.setItem(MECH_SESSION_KEY, JSON.stringify({ level, mech, initialMech }));
+    } catch {
+        // ignore
+    }
+}
+
+export function loadActiveCampaignMech(level: number, board: BoardState): { mech: EvolutionMechanicsState; initialMech: EvolutionMechanicsState } | null {
+    try {
+        const raw = localStorage.getItem(MECH_SESSION_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as { level?: number; mech?: EvolutionMechanicsState; initialMech?: EvolutionMechanicsState };
+        if (parsed.level !== level || !parsed.mech || !parsed.initialMech) return null;
+        if (!Array.isArray(parsed.mech.mysteryHidden) || parsed.mech.mysteryHidden.length !== board.length) return null;
+        for (let t = 0; t < board.length; t++) {
+            if ((parsed.mech.mysteryHidden[t]?.length ?? -1) !== board[t].length) return null;
+            if ((parsed.mech.iceLocked[t]?.length ?? -1) !== board[t].length) return null;
+        }
+        return {
+            mech: cloneMechanics(parsed.mech),
+            initialMech: cloneMechanics(parsed.initialMech),
+        };
+    } catch {
+        return null;
+    }
+}
+
+export function clearActiveCampaignMech(): void {
+    try {
+        localStorage.removeItem(MECH_SESSION_KEY);
+    } catch {
+        // ignore
+    }
+}
+
 export function isTopBallFrozen(board: BoardState, mech: EvolutionMechanicsState, tubeIdx: number): boolean {
     const tube = board[tubeIdx];
     if (!tube || tube.length === 0) return false;
@@ -221,13 +262,9 @@ export function isEvolutionMoveValid(
     const toTube = board[toIdx];
     if (!fromTube || !toTube) return false;
     if (fromTube.length === 0 || toTube.length >= TUBE_CAPACITY) return false;
-
-    // Ice lock prevents lifting frozen top ball
     if (isTopBallFrozen(board, mech, fromIdx)) return false;
 
     const movingColor = fromTube[fromTube.length - 1];
-
-    // Portal tube accepts only its designated color
     const requiredPortalColor = mech.portalTubeColors[toIdx];
     if (requiredPortalColor !== undefined && movingColor !== requiredPortalColor) {
         return false;
@@ -267,7 +304,6 @@ export function syncMechanicsAfterMove(
     movedCount: number,
     prevSolvedCount: number
 ): MoveOutcomeEvents {
-    // Keep parallel arrays aligned with moved balls
     for (let k = 0; k < movedCount; k++) {
         if (!mech.mysteryHidden[toIdx]) mech.mysteryHidden[toIdx] = [];
         if (!mech.iceLocked[toIdx]) mech.iceLocked[toIdx] = [];
@@ -333,7 +369,6 @@ export function hasAnyUsefulMove(board: BoardState, mech: EvolutionMechanicsStat
 
         for (let j = 0; j < board.length; j++) {
             if (!isEvolutionMoveValid(board, mech, i, j)) continue;
-            // Moving a pure-color tube into an empty non-portal tube is pointless oscillation
             if (srcAllSame && board[j].length === 0 && mech.portalTubeColors[j] === undefined) {
                 continue;
             }
@@ -343,7 +378,7 @@ export function hasAnyUsefulMove(board: BoardState, mech: EvolutionMechanicsStat
     return false;
 }
 
-export function createComboState(windowMs: number = 2800): ComboState {
+export function createComboState(windowMs: number = 3000): ComboState {
     return { count: 0, multiplier: 1, lastMoveAt: 0, windowMs };
 }
 
@@ -363,13 +398,31 @@ export function registerComboMove(combo: ComboState, nowMs: number = Date.now())
     };
 }
 
-export function getMasteryRank(highestLevel: number): { title: string; badge: string; nextAt: number } {
-    if (highestLevel >= 100) return { title: 'Grandmaster', badge: '👑', nextAt: 150 };
-    if (highestLevel >= 60) return { title: 'Diamond', badge: '💎', nextAt: 100 };
-    if (highestLevel >= 35) return { title: 'Platinum', badge: '⚡', nextAt: 60 };
-    if (highestLevel >= 20) return { title: 'Gold', badge: '🏆', nextAt: 35 };
-    if (highestLevel >= 10) return { title: 'Silver', badge: '🥈', nextAt: 20 };
-    return { title: 'Bronze', badge: '🥉', nextAt: 10 };
+export function calculateStarRating(moves: number, numColors: number, undosUsed: number, extraTubeUsed: boolean): number {
+    if (extraTubeUsed) return 1;
+    const threeStarLimit = Math.max(8, numColors * 3 + 4);
+    const twoStarLimit = Math.max(14, numColors * 5 + 6);
+    if (undosUsed === 0 && moves <= threeStarLimit) return 3;
+    if (undosUsed <= 2 && moves <= twoStarLimit) return 2;
+    return 1;
+}
+
+export function getMasteryRank(highestLevel: number): { title: string; badge: string; minLvl: number; nextAt: number; progressPct: number } {
+    const tiers = [
+        { title: 'Bronze', badge: '🥉', minLvl: 1, nextAt: 10 },
+        { title: 'Silver', badge: '🥈', minLvl: 10, nextAt: 20 },
+        { title: 'Gold', badge: '🏆', minLvl: 20, nextAt: 35 },
+        { title: 'Platinum', badge: '⚡', minLvl: 35, nextAt: 60 },
+        { title: 'Diamond', badge: '💎', minLvl: 60, nextAt: 100 },
+        { title: 'Grandmaster', badge: '👑', minLvl: 100, nextAt: 150 },
+    ];
+    let current = tiers[0];
+    for (const t of tiers) {
+        if (highestLevel >= t.minLvl) current = t;
+    }
+    const span = Math.max(1, current.nextAt - current.minLvl);
+    const progressPct = Math.min(100, Math.max(6, Math.round(((highestLevel - current.minLvl) / span) * 100)));
+    return { ...current, progressPct };
 }
 
 export function createDefaultMetaState(): EvolutionMetaState {
@@ -386,6 +439,10 @@ export function createDefaultMetaState(): EvolutionMetaState {
         dailyCompletedDates: [],
         bestDailyMoves: {},
         totalWins: 0,
+        levelStars: {},
+        starChestProgress: 0,
+        starChestsOpened: 0,
+        bestComboEver: 1,
     };
 }
 
@@ -403,6 +460,10 @@ export function loadEvolutionMeta(): EvolutionMetaState {
             ownedTubeStyles: Array.isArray(parsed.ownedTubeStyles) ? parsed.ownedTubeStyles : defaults.ownedTubeStyles,
             dailyCompletedDates: Array.isArray(parsed.dailyCompletedDates) ? parsed.dailyCompletedDates : [],
             bestDailyMoves: parsed.bestDailyMoves && typeof parsed.bestDailyMoves === 'object' ? parsed.bestDailyMoves : {},
+            levelStars: parsed.levelStars && typeof parsed.levelStars === 'object' ? parsed.levelStars : {},
+            starChestProgress: typeof parsed.starChestProgress === 'number' ? parsed.starChestProgress : 0,
+            starChestsOpened: typeof parsed.starChestsOpened === 'number' ? parsed.starChestsOpened : 0,
+            bestComboEver: typeof parsed.bestComboEver === 'number' ? parsed.bestComboEver : 1,
         };
     } catch {
         return defaults;
@@ -415,6 +476,44 @@ export function saveEvolutionMeta(meta: EvolutionMetaState): void {
     } catch {
         // ignore quota errors
     }
+}
+
+export function recordLevelStarsAndChest(
+    meta: EvolutionMetaState,
+    level: number,
+    starsEarned: number,
+    isFirstClear: boolean,
+    maxCombo: number
+): { chestReady: boolean; progress: number } {
+    const prev = meta.levelStars[level] || 0;
+    if (starsEarned > prev) {
+        meta.levelStars[level] = starsEarned;
+    }
+    if (maxCombo > meta.bestComboEver) {
+        meta.bestComboEver = maxCombo;
+    }
+    if (isFirstClear) {
+        meta.starChestProgress = Math.min(STAR_CHEST_TARGET, meta.starChestProgress + 1);
+    }
+    saveEvolutionMeta(meta);
+    return {
+        chestReady: meta.starChestProgress >= STAR_CHEST_TARGET,
+        progress: meta.starChestProgress,
+    };
+}
+
+export function claimStarChestReward(meta: EvolutionMetaState): { claimed: boolean; rewardCoins: number } {
+    if (meta.starChestProgress < STAR_CHEST_TARGET) {
+        return { claimed: false, rewardCoins: 0 };
+    }
+    meta.starChestProgress = 0;
+    meta.starChestsOpened++;
+    saveEvolutionMeta(meta);
+    return { claimed: true, rewardCoins: STAR_CHEST_REWARD_COINS };
+}
+
+export function getTotalStarsEarned(meta: EvolutionMetaState): number {
+    return Object.values(meta.levelStars).reduce((acc, s) => acc + (Number(s) || 0), 0);
 }
 
 export function getActiveTheme(meta: EvolutionMetaState): ThemeConfig {
@@ -460,15 +559,16 @@ export function buildViralShareText(params: {
     undosUsed: number;
     maxCombo: number;
     twist: TwistKind;
+    stars?: number;
 }): string {
     const header = params.isDaily
         ? `🧪 Ball Sort Evolution • Daily ${getTodayDateKey()}`
         : `🧪 Ball Sort Evolution • Level ${params.level}`;
-    const twistBadge = params.twist === 'classic' ? '⚡ Classic' : `🔥 Twist: ${params.twist.toUpperCase()}`;
-    const perfBar = params.undosUsed === 0 ? '🟩🟩🟩🟩 FLAWLESS' : '🟨🟩🟩🟩 SOLVED';
+    const starLine = params.stars ? '⭐'.repeat(params.stars) : (params.undosUsed === 0 ? '⭐⭐⭐' : '⭐⭐');
+    const twistBadge = params.twist === 'classic' ? '⚡ Classic' : `🔥 ${params.twist.toUpperCase()}`;
     return [
         header,
-        `${perfBar} • ${twistBadge}`,
+        `${starLine} • ${twistBadge}`,
         `🎯 ${params.moves} Moves | ↩️ ${params.undosUsed} Undos | 🔥 x${params.maxCombo} Combo`,
         `Can you beat my seed? #${params.seedCode}`,
     ].join('\n');

@@ -22,8 +22,8 @@ function getActiveAdIds() {
 
 export type RewardAdReason = 'undo' | 'hint' | 'tube' | 'rescue_tube' | 'rescue_undo' | 'double_coins';
 
-const INTERSTITIAL_COOLDOWN_MS = 95_000;
-const MIN_LEVEL_FOR_INTERSTITIAL = 4; // Levels 1-3 strictly ad-free for D1 retention
+const INTERSTITIAL_COOLDOWN_MS = 100_000;
+const MIN_LEVEL_FOR_INTERSTITIAL = 4;
 const MIN_WINS_BETWEEN_INTERSTITIALS = 2;
 
 type AdMobExtended = typeof AdMob & {
@@ -138,6 +138,9 @@ export async function showSafeRewardedAd(
             isTesting: AD_TEST_MODE,
         });
         await AdMob.showRewardVideoAd();
+        // Grace period: never hit a player with an interstitial right after watching a voluntary rewarded ad
+        lastInterstitialAt = Date.now();
+        winsSinceLastInterstitial = 0;
         setTimeout(() => {
             onRewardGranted();
         }, 280);

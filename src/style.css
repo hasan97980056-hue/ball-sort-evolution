@@ -24,7 +24,7 @@ html, body {
     flex-direction: column;
     position: relative;
     overflow: hidden;
-    padding-top: env(safe-area-inset-top, 0px);
+    padding-top: max(28px, env(safe-area-inset-top, 0px));
     padding-bottom: calc(74px + env(safe-area-inset-bottom, 0px));
 }
 
@@ -37,9 +37,18 @@ canvas {
 
 button {
     font-family: inherit;
-    transition: transform 0.12s ease, opacity 0.15s ease;
+    transition: transform 0.12s ease, opacity 0.15s ease, filter 0.15s ease;
 }
 
 button:active {
     transform: scale(0.94);
+}
+
+::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+}
+::-webkit-scrollbar-thumb {
+    background: rgba(160, 140, 255, 0.35);
+    border-radius: 999px;
 }
