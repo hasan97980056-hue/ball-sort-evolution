@@ -101,7 +101,7 @@ if (fs.existsSync(path.dirname(proguardPath))) {
   console.log('✅ Generated Capacitor + AdMob R8 proguard-rules.pro');
 }
 
-// 6. Configure Release Signing + R8 Shrinking + Version 10.0.0 (versionCode 5)
+// 6. Configure Release Signing + R8 Shrinking + Version 10.0.0 (versionCode 6)
 const appBuildGradlePath = 'android/app/build.gradle';
 if (fs.existsSync(appBuildGradlePath)) {
   let appGradle = fs.readFileSync(appBuildGradlePath, 'utf8');
@@ -119,8 +119,8 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     defaultConfig {
-        versionCode 5
-        versionName "10.0.0"
+        versionCode 6
+        versionName "10.0.1"
         multiDexEnabled true
     }
     lintOptions {
@@ -156,5 +156,5 @@ android {
 `;
   appGradle += '\n' + compatBlock;
   fs.writeFileSync(appBuildGradlePath, appGradle, 'utf8');
-  console.log('✅ Configured R8 Obfuscation + Release Signing + versionCode 5 (v10.0.0)');
+  console.log('✅ Configured R8 Obfuscation + Release Signing + versionCode 6 (v10.0.0)');
 }
