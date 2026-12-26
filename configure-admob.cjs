@@ -3,18 +3,35 @@ const path = require('path');
 
 const REAL_APP_ID = 'ca-app-pub-4326644127523914~2784148145';
 
+// 1. Harden AndroidManifest.xml (AdMob App ID + AD_ID Permission + allowBackup=false)
 const manifestPath = 'android/app/src/main/AndroidManifest.xml';
 if (fs.existsSync(manifestPath)) {
   let manifest = fs.readFileSync(manifestPath, 'utf8');
   manifest = manifest.replace(/ca-app-pub-[0-9]+~[0-9]+/g, REAL_APP_ID);
+
+  if (!manifest.includes('com.google.android.gms.permission.AD_ID')) {
+    manifest = manifest.replace(
+      '<application',
+      '    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />\n\n    <application'
+    );
+  }
+
+  if (/android:allowBackup="true"/.test(manifest)) {
+    manifest = manifest.replace(/android:allowBackup="true"/g, 'android:allowBackup="false"');
+  } else if (!manifest.includes('android:allowBackup=')) {
+    manifest = manifest.replace('<application', '<application android:allowBackup="false"');
+  }
+
   if (!manifest.includes('com.google.android.gms.ads.APPLICATION_ID')) {
     const metaTag = `        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${REAL_APP_ID}"/>\n    </application>`;
     manifest = manifest.replace('</application>', metaTag);
   }
+
   fs.writeFileSync(manifestPath, manifest, 'utf8');
-  console.log('✅ Real AdMob APPLICATION_ID verified in AndroidManifest.xml');
+  console.log('✅ Hardened AndroidManifest.xml (App ID + AD_ID + allowBackup=false)');
 }
 
+// 2. Sync strings.xml
 const stringsPath = 'android/app/src/main/res/values/strings.xml';
 if (fs.existsSync(stringsPath)) {
   let strings = fs.readFileSync(stringsPath, 'utf8');
@@ -27,6 +44,7 @@ if (fs.existsSync(stringsPath)) {
   console.log('✅ Real admob_app_id verified in strings.xml');
 }
 
+// 3. Copy Custom Launcher Icons
 const resDir = 'android/app/src/main/res';
 const folders = ['mipmap-mdpi', 'mipmap-hdpi', 'mipmap-xhdpi', 'mipmap-xxhdpi', 'mipmap-xxxhdpi'];
 
@@ -47,6 +65,7 @@ for (const dirName of ['mipmap-anydpi-v26', 'mipmap-anydpi']) {
   }
 }
 
+// 4. Enforce minSdkVersion = 24
 const varsGradle = 'android/variables.gradle';
 if (fs.existsSync(varsGradle)) {
   let content = fs.readFileSync(varsGradle, 'utf8');
@@ -54,6 +73,35 @@ if (fs.existsSync(varsGradle)) {
   fs.writeFileSync(varsGradle, content, 'utf8');
 }
 
+// 5. Write Crash-Proof Capacitor + AdMob + UMP R8/ProGuard Rules
+const proguardPath = 'android/app/proguard-rules.pro';
+if (fs.existsSync(path.dirname(proguardPath))) {
+  const proguardRules = `# Ball Sort Evolution - Production R8 Keep Rules
+-keep class com.hasan.ballsort.** { *; }
+
+# Capacitor Core & Plugin Reflection Bridge
+-keep class com.getcapacitor.** { *; }
+-keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }
+-keepclassmembers class * {
+    @com.getcapacitor.PluginMethod <methods>;
+    @android.webkit.JavascriptInterface <methods>;
+}
+
+# Capacitor Community AdMob Plugin
+-keep class com.getcapacitor.community.admob.** { *; }
+
+# Google Mobile Ads & UMP Consent SDK
+-keep class com.google.android.gms.ads.** { *; }
+-keep class com.google.android.ump.** { *; }
+-dontwarn com.google.android.gms.**
+-dontwarn com.google.android.ump.**
+-dontwarn org.apache.cordova.**
+`;
+  fs.writeFileSync(proguardPath, proguardRules, 'utf8');
+  console.log('✅ Generated Capacitor + AdMob R8 proguard-rules.pro');
+}
+
+// 6. Configure Release Signing + R8 Shrinking + Version 10.0.0 (versionCode 5)
 const appBuildGradlePath = 'android/app/build.gradle';
 if (fs.existsSync(appBuildGradlePath)) {
   let appGradle = fs.readFileSync(appBuildGradlePath, 'utf8');
@@ -71,8 +119,8 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     defaultConfig {
-        versionCode 3
-        versionName "2.1.0"
+        versionCode 5
+        versionName "10.0.0"
         multiDexEnabled true
     }
     lintOptions {
@@ -99,12 +147,14 @@ android {
         }
         release {
             signingConfig signingConfigs.release
-            minifyEnabled false
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 }
 `;
   appGradle += '\n' + compatBlock;
   fs.writeFileSync(appBuildGradlePath, appGradle, 'utf8');
-  console.log('✅ Configured keystore.properties Release Signing!');
+  console.log('✅ Configured R8 Obfuscation + Release Signing + versionCode 5 (v10.0.0)');
 }

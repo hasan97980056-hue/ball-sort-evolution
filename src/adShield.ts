@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { AdMob, BannerAdPosition, BannerAdSize } from '@capacitor-community/admob';
 
 // CLOSED TESTING (12 Testers / 14 Days): Keep true so tester clicks never risk AdMob ban.
@@ -52,6 +53,7 @@ async function ensureConsentFlow(): Promise<void> {
 }
 
 export async function openPrivacyConsentOptions(): Promise<boolean> {
+    if (!Capacitor.isNativePlatform()) return false;
     const admob = AdMob as AdMobExtended;
     try {
         if (typeof admob.showPrivacyOptionsForm === 'function') {
@@ -71,6 +73,7 @@ export async function openPrivacyConsentOptions(): Promise<boolean> {
 export async function initAdShieldBanner(): Promise<void> {
     if (initialized) return;
     initialized = true;
+    if (!Capacitor.isNativePlatform()) return;
     const ids = getActiveAdIds();
     try {
         await ensureConsentFlow();
@@ -105,6 +108,12 @@ export async function maybeShowWinInterstitial(completedLevel: number): Promise<
         return false;
     }
 
+    if (!Capacitor.isNativePlatform()) {
+        lastInterstitialAt = Date.now();
+        winsSinceLastInterstitial = 0;
+        return false;
+    }
+
     const ids = getActiveAdIds();
     try {
         await AdMob.prepareInterstitial({
@@ -129,8 +138,18 @@ export async function showSafeRewardedAd(
 ): Promise<boolean> {
     if (rewardBusy) return false;
     rewardBusy = true;
-    onLoading(AD_TEST_MODE ? '🧪 Loading Test Reward Ad...' : '🎬 Loading Free Reward Ad...');
 
+    // In Chrome browser preview, grant quickly without lingering debug toast (Native APK runs real Google Test Ads)
+    if (!Capacitor.isNativePlatform()) {
+        await new Promise(resolve => window.setTimeout(resolve, 260));
+        lastInterstitialAt = Date.now();
+        winsSinceLastInterstitial = 0;
+        onRewardGranted();
+        rewardBusy = false;
+        return true;
+    }
+
+    onLoading(AD_TEST_MODE ? 'Loading Test Reward Ad...' : 'Loading Free Reward Ad...');
     const ids = getActiveAdIds();
     try {
         await AdMob.prepareRewardVideoAd({
@@ -138,7 +157,6 @@ export async function showSafeRewardedAd(
             isTesting: AD_TEST_MODE,
         });
         await AdMob.showRewardVideoAd();
-        // Grace period: never hit a player with an interstitial right after watching a voluntary rewarded ad
         lastInterstitialAt = Date.now();
         winsSinceLastInterstitial = 0;
         setTimeout(() => {
@@ -147,7 +165,7 @@ export async function showSafeRewardedAd(
         return true;
     } catch (err) {
         console.error('Rewarded Ad error:', err);
-        onError('⚠️ Ad not ready right now, try again in a moment');
+        onError('Ad not ready right now, try again in a moment');
         return false;
     } finally {
         rewardBusy = false;

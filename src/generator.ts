@@ -1,7 +1,15 @@
 import { type BoardState, TUBE_CAPACITY } from './state';
 import { solveBoard } from './solver';
+import {
+    createSeededRng,
+    getTodayDateKey,
+    hashSeedString,
+    type TwistKind,
+} from './seedUtils';
+import { createEvolutionMechanics } from './evolutionEngine';
+import { solveEvolutionBoard } from './evolutionSolver';
 
-export type TwistKind = 'classic' | 'mystery' | 'ice' | 'portal' | 'bomb';
+export { createSeededRng, getTodayDateKey, hashSeedString, type TwistKind } from './seedUtils';
 
 export interface LevelBlueprint {
     level: number;
@@ -19,32 +27,6 @@ export interface GeneratedLevelResult {
     board: BoardState;
     optimalMoves: number;
     blueprint: LevelBlueprint;
-}
-
-export function hashSeedString(input: string): number {
-    let h = 2166136261 >>> 0;
-    for (let i = 0; i < input.length; i++) {
-        h ^= input.charCodeAt(i);
-        h = Math.imul(h, 16777619) >>> 0;
-    }
-    return h || 1337;
-}
-
-export function createSeededRng(seed: number): () => number {
-    let s = seed >>> 0;
-    return () => {
-        s = (s + 0x6D2B79F5) >>> 0;
-        let t = Math.imul(s ^ (s >>> 15), 1 | s);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-}
-
-export function getTodayDateKey(date: Date = new Date()): string {
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, '0');
-    const d = String(date.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
 }
 
 export function getLevelBlueprint(level: number, options?: { isDaily?: boolean; customSeed?: string }): LevelBlueprint {
@@ -74,33 +56,48 @@ export function getLevelBlueprint(level: number, options?: { isDaily?: boolean; 
         numColors = Math.min(10, 6 + Math.floor(safeLevel / 10));
         difficultyLabel = 'BOSS';
     } else {
-        // Sawtooth progression: Relief -> Medium -> Tricky -> Hard -> Relief
+        // Sawtooth difficulty rhythm: Flow -> Medium -> Tricky -> Expert -> Relief
         const cycle = (safeLevel - 1) % 5;
-        const base = Math.min(8, 5 + Math.floor(safeLevel / 12));
+        const base = Math.min(8, 5 + Math.floor(safeLevel / 11));
         const offsets = [-1, 0, 1, 2, 0];
         const labels: LevelBlueprint['difficultyLabel'][] = ['Flow', 'Medium', 'Tricky', 'Expert', 'Medium'];
         numColors = Math.max(5, Math.min(10, base + offsets[cycle]));
         difficultyLabel = labels[cycle];
     }
 
+    // Strict Non-Repeating Twist Schedule (Never 2 identical twists back-to-back!)
     let twist: TwistKind = 'classic';
     if (isDaily) {
         const dateHash = hashSeedString(options?.customSeed || getTodayDateKey());
-        const dailyTwists: TwistKind[] = ['mystery', 'ice', 'portal', 'bomb'];
+        const dailyTwists: TwistKind[] = ['mystery', 'ice', 'portal', 'bomb', 'key'];
         twist = dailyTwists[dateHash % dailyTwists.length];
-    } else if (safeLevel <= 5) {
+    } else if (safeLevel <= 3) {
         twist = 'classic';
-    } else if (safeLevel < 12) {
-        twist = safeLevel % 2 === 0 ? 'mystery' : 'classic';
-    } else if (safeLevel < 20) {
-        const mod = safeLevel % 3;
-        twist = mod === 0 ? 'ice' : mod === 1 ? 'mystery' : 'classic';
-    } else if (safeLevel < 30) {
-        const mod = safeLevel % 4;
-        twist = mod === 0 ? 'portal' : mod === 1 ? 'ice' : mod === 2 ? 'mystery' : 'classic';
+    } else if (safeLevel === 4) {
+        twist = 'mystery';
+    } else if (safeLevel === 6) {
+        twist = 'ice';
+    } else if (safeLevel === 8) {
+        twist = 'portal';
+    } else if (safeLevel === 10) {
+        twist = 'ice';
+    } else if (safeLevel === 12) {
+        twist = 'bomb';
+    } else if (safeLevel === 14) {
+        twist = 'mystery';
+    } else if (safeLevel === 16) {
+        twist = 'key';
+    } else if (safeLevel < 16) {
+        twist = 'classic';
     } else {
-        const mod = safeLevel % 5;
-        twist = mod === 0 ? 'bomb' : mod === 1 ? 'portal' : mod === 2 ? 'ice' : mod === 3 ? 'mystery' : 'classic';
+        // Level 17+: Odd levels are Classic Flow Relief, Even levels rotate through all 5 twists cleanly!
+        if (safeLevel % 2 === 1) {
+            twist = 'classic';
+        } else {
+            const twistCycle: TwistKind[] = ['mystery', 'ice', 'portal', 'bomb', 'key'];
+            const idx = Math.floor((safeLevel - 18) / 2);
+            twist = twistCycle[((idx % twistCycle.length) + twistCycle.length) % twistCycle.length];
+        }
     }
 
     const seedCode = options?.customSeed
@@ -109,8 +106,12 @@ export function getLevelBlueprint(level: number, options?: { isDaily?: boolean; 
             ? `DAILY-${getTodayDateKey().replace(/-/g, '')}`
             : `BSE-L${safeLevel}`;
 
-    const seed = hashSeedString(`BALLSORT_EVOLUTION_V2_${seedCode}`);
-    const numEmpty = 2;
+    const seed = hashSeedString(`BALLSORT_EVOLUTION_V32_${seedCode}`);
+
+    // AAA Fair Vault Architecture:
+    // On 6+ colors (or Daily), Golden Vault adds a 3rd BONUS locked tube (2 unlocked + 1 Vault Reward Tube)
+    // so the player is NEVER trapped in an unfair 1-empty-tube deadlock, and unlocking it feels awesome!
+    const numEmpty = twist === 'key' && (numColors >= 6 || isDaily) ? 3 : 2;
 
     return {
         level: safeLevel,
@@ -125,135 +126,55 @@ export function getLevelBlueprint(level: number, options?: { isDaily?: boolean; 
     };
 }
 
-function scoreBoardEntropy(board: BoardState, numColors: number): number {
-    let score = 0;
-    for (let t = 0; t < numColors; t++) {
-        const tube = board[t];
-        if (tube.length !== TUBE_CAPACITY) return -1000;
-        const unique = new Set(tube).size;
-        if (unique === 1) return -1000; // Already solved tube not allowed
-        score += unique * 4;
-        for (let i = 1; i < tube.length; i++) {
-            if (tube[i] !== tube[i - 1]) score += 3;
+function createDeepMixedBoard(numColors: number, numTubes: number, rng: () => number): BoardState {
+    const pool: number[] = [];
+    for (let c = 1; c <= numColors; c++) {
+        for (let i = 0; i < TUBE_CAPACITY; i++) {
+            pool.push(c);
         }
     }
-    return score;
+
+    for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+
+    const board: BoardState = [];
+    let idx = 0;
+    for (let t = 0; t < numTubes; t++) {
+        if (t < numColors) {
+            board.push(pool.slice(idx, idx + TUBE_CAPACITY));
+            idx += TUBE_CAPACITY;
+        } else {
+            board.push([]);
+        }
+    }
+    return board;
 }
 
-/**
- * Mathematically 100% Solvable Reverse-Shuffle Generator.
- * Starts from solved tubes + 2 pure-buffer empty tubes and applies strictly reversible
- * backward moves, then drains buffers cleanly so final layout has `numColors` full tubes + 2 empty tubes.
- */
-function generateReverseShuffledBoard(numColors: number, numTubes: number, rng: () => number, scrambleSteps: number): { board: BoardState; reverseMoves: number } {
-    const board: BoardState = [];
-    for (let c = 1; c <= numColors; c++) {
-        board.push(Array(TUBE_CAPACITY).fill(c));
-    }
-    for (let e = numColors; e < numTubes; e++) {
-        board.push([]);
-    }
+function scoreDeepBoardEntropy(board: BoardState, numColors: number, level: number): number {
+    let score = 0;
+    let sameBottomPairs = 0;
 
-    let lastSrc = -1;
-    let lastDst = -1;
-    let effectiveMoves = 0;
+    for (let t = 0; t < numColors; t++) {
+        const tube = board[t];
+        if (tube.length !== TUBE_CAPACITY) return -10000;
+        const unique = new Set(tube).size;
+        if (unique === 1) return -10000;
 
-    for (let step = 0; step < scrambleSteps; step++) {
-        const candidates: Array<{ src: number; dst: number; weight: number }> = [];
+        score += unique * 6;
+        if (tube[0] === tube[1]) sameBottomPairs++;
 
-        for (let src = 0; src < numTubes; src++) {
-            const sTube = board[src];
-            const len = sTube.length;
-            if (len === 0) continue;
-
-            // Strict reversibility invariant: after popping top ball, tube must be empty or expose same color
-            const topColor = sTube[len - 1];
-            const canReversePop = len === 1 || sTube[len - 2] === topColor;
-            if (!canReversePop) continue;
-
-            for (let dst = 0; dst < numTubes; dst++) {
-                if (dst === src) continue;
-                const dTube = board[dst];
-                if (dTube.length >= TUBE_CAPACITY) continue;
-
-                // Buffer purity invariant: empty buffer tubes (index >= numColors) hold only 1 color at a time
-                // guaranteeing they can ALWAYS drain cleanly at the end via strictly reversible moves.
-                if (dst >= numColors && dTube.length > 0 && dTube[dTube.length - 1] !== topColor) {
-                    continue;
-                }
-
-                // Avoid immediate undo oscillation
-                if (src === lastDst && dst === lastSrc) continue;
-
-                let weight = 1;
-                if (dst < numColors && dTube.length > 0 && dTube[dTube.length - 1] !== topColor) {
-                    weight += 6; // Strongly encourage mixing colors
-                }
-                if (dst < numColors && dTube.length === 0) {
-                    weight += 4; // Re-seeding an emptied tube scrambles bottom layers deeply
-                }
-                if (src < numColors && len <= 2) {
-                    weight += 3; // Emptying main tubes helps break bottom monotony
-                }
-                if (src >= numColors && dst < numColors) {
-                    weight += 2;
-                }
-
-                candidates.push({ src, dst, weight });
-            }
-        }
-
-        if (candidates.length === 0) break;
-
-        let totalWeight = 0;
-        for (const c of candidates) totalWeight += c.weight;
-        let pick = rng() * totalWeight;
-        let chosen = candidates[candidates.length - 1];
-        for (const c of candidates) {
-            pick -= c.weight;
-            if (pick <= 0) {
-                chosen = c;
-                break;
-            }
-        }
-
-        const ball = board[chosen.src].pop();
-        if (ball !== undefined) {
-            board[chosen.dst].push(ball);
-            lastSrc = chosen.src;
-            lastDst = chosen.dst;
-            effectiveMoves++;
+        for (let i = 1; i < tube.length; i++) {
+            if (tube[i] !== tube[i - 1]) score += 4;
         }
     }
 
-    // Drain buffer tubes (numColors..numTubes-1) into main tubes (0..numColors-1).
-    // Guaranteed possible because buffer tubes are pure-color and total main free slots === buffer balls.
-    for (let buf = numColors; buf < numTubes; buf++) {
-        while (board[buf].length > 0) {
-            const ball = board[buf][board[buf].length - 1];
-            const openMains: number[] = [];
-            const mixedMains: number[] = [];
-
-            for (let m = 0; m < numColors; m++) {
-                if (board[m].length < TUBE_CAPACITY) {
-                    openMains.push(m);
-                    if (board[m].length === 0 || board[m][board[m].length - 1] !== ball) {
-                        mixedMains.push(m);
-                    }
-                }
-            }
-
-            const pool = mixedMains.length > 0 ? mixedMains : openMains;
-            if (pool.length === 0) break;
-
-            const dst = pool[Math.floor(rng() * pool.length)];
-            board[buf].pop();
-            board[dst].push(ball);
-            effectiveMoves++;
-        }
+    if (level >= 4) {
+        score -= sameBottomPairs * 8;
     }
 
-    return { board, reverseMoves: Math.max(numColors * 3, Math.round(effectiveMoves * 0.65)) };
+    return score;
 }
 
 export function generateEvolutionLevel(
@@ -261,25 +182,49 @@ export function generateEvolutionLevel(
     options?: { isDaily?: boolean; customSeed?: string }
 ): GeneratedLevelResult {
     const blueprint = getLevelBlueprint(level, options);
-    const { numColors, numTubes, seed } = blueprint;
-    const scrambleSteps = 28 + numColors * 14 + (blueprint.isBoss ? 25 : 0);
+    const { numColors, numTubes, seed, twist, isBoss } = blueprint;
+
+    const minDesiredMoves = blueprint.level <= 2
+        ? 6
+        : blueprint.level <= 4
+            ? 10
+            : Math.min(28, numColors * 2 + (isBoss ? 4 : 2));
 
     let bestBoard: BoardState | null = null;
-    let bestScore = -9999;
+    let bestComposite = -99999;
     let bestMoves = numColors * 4;
 
-    for (let attempt = 0; attempt < 24; attempt++) {
-        const rng = createSeededRng((seed + Math.imul(attempt, 2654435761)) >>> 0);
-        const { board, reverseMoves } = generateReverseShuffledBoard(numColors, numTubes, rng, scrambleSteps);
-        const score = scoreBoardEntropy(board, numColors);
-        if (score > bestScore) {
-            bestScore = score;
-            bestBoard = board;
-            bestMoves = reverseMoves;
+    const maxAttempts = twist === 'classic' ? 24 : 38;
+    const solverBudget = numColors >= 8 ? 1500 : 1000;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        const rng = createSeededRng((seed + Math.imul(attempt + 1, 2654435761)) >>> 0);
+        const candidate = createDeepMixedBoard(numColors, numTubes, rng);
+        const entropy = scoreDeepBoardEntropy(candidate, numColors, blueprint.level);
+        if (entropy < -5000) continue;
+
+        // CRITICAL AAA GUARANTEE: Verify solvability under the EXACT Twist Mechanics!
+        const candidateMech = createEvolutionMechanics(candidate, twist, seed, isBoss);
+        const check = solveEvolutionBoard(candidate, candidateMech, solverBudget);
+        if (!check.solvable) continue;
+
+        const moveCount = check.moves.length;
+        const depthBonus = moveCount >= minDesiredMoves ? 32 : -Math.abs(minDesiredMoves - moveCount) * 4;
+        const composite = entropy + depthBonus + Math.min(moveCount, 42) * 1.2;
+
+        if (composite > bestComposite) {
+            bestComposite = composite;
+            bestBoard = candidate;
+            bestMoves = moveCount;
+        }
+
+        if (attempt >= 7 && bestBoard && bestMoves >= minDesiredMoves && entropy >= numColors * 17) {
+            break;
         }
     }
 
     if (!bestBoard) {
+        // Fallback: guaranteed solvable cyclic board; ensure vault/portal has room if needed
         const fallback: BoardState = [];
         for (let t = 0; t < numTubes; t++) {
             if (t < numColors) {
@@ -293,9 +238,10 @@ export function generateEvolutionLevel(
             }
         }
         bestBoard = fallback;
+        bestMoves = numColors * 3;
     }
 
-    if (numColors <= 4) {
+    if (numColors <= 4 && twist === 'classic') {
         const exactSolution = solveBoard(bestBoard);
         if (exactSolution !== null && exactSolution.length > 1) {
             bestMoves = exactSolution.length - 1;
