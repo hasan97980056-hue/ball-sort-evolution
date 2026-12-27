@@ -36,6 +36,8 @@ const stringsPath = 'android/app/src/main/res/values/strings.xml';
 if (fs.existsSync(stringsPath)) {
   let strings = fs.readFileSync(stringsPath, 'utf8');
   strings = strings.replace(/ca-app-pub-[0-9]+~[0-9]+/g, REAL_APP_ID);
+  strings = strings.replace(/<string name="app_name">.*?<\/string>/, '<string name="app_name">Ball Sort Evo</string>');
+  strings = strings.replace(/<string name="title_activity_main">.*?<\/string>/, '<string name="title_activity_main">Ball Sort Evo</string>');
   if (!strings.includes('admob_app_id')) {
     const strTag = `    <string name="admob_app_id">${REAL_APP_ID}</string>\n</resources>`;
     strings = strings.replace('</resources>', strTag);
@@ -101,7 +103,7 @@ if (fs.existsSync(path.dirname(proguardPath))) {
   console.log('✅ Generated Capacitor + AdMob R8 proguard-rules.pro');
 }
 
-// 6. Configure Release Signing + R8 Shrinking + Version 10.0.0 (versionCode 7)
+// 6. Configure Release Signing + R8 Shrinking + Version 10.0.0 (versionCode 8)
 const appBuildGradlePath = 'android/app/build.gradle';
 if (fs.existsSync(appBuildGradlePath)) {
   let appGradle = fs.readFileSync(appBuildGradlePath, 'utf8');
@@ -119,8 +121,8 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     defaultConfig {
-        versionCode 7
-        versionName "10.0.2"
+        versionCode 8
+        versionName "10.0.3"
         multiDexEnabled true
     }
     lintOptions {
@@ -156,5 +158,5 @@ android {
 `;
   appGradle += '\n' + compatBlock;
   fs.writeFileSync(appBuildGradlePath, appGradle, 'utf8');
-  console.log('✅ Configured R8 Obfuscation + Release Signing + versionCode 7 (v10.0.0)');
+  console.log('✅ Configured R8 Obfuscation + Release Signing + versionCode 8 (v10.0.0)');
 }

@@ -335,7 +335,7 @@ export function openPrivacyPolicyModal(): void {
     card.appendChild(
         createHeader(
             `${svgIcon('shield', 19, 'color:#52FFA8;')} Privacy Policy`,
-            'Ball Sort Evolution: Color Puzzle • Effective 2026',
+            'Ball Sort: Color Puzzle Evo • Effective 2026',
             () => backdrop.remove()
         )
     );
