@@ -155,7 +155,6 @@ button:active {
     border-radius: 19px;
     border: 2px solid rgba(255, 255, 255, 0.3);
     background: linear-gradient(170deg, rgba(54, 36, 122, 0.94), rgba(18, 11, 52, 0.96));
-    backdrop-filter: blur(10px);
     box-shadow:
         0 5px 0 rgba(7, 4, 24, 0.78),
         0 12px 22px rgba(0, 0, 0, 0.48),

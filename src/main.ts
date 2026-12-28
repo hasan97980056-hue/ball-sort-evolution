@@ -375,7 +375,7 @@ app.appendChild(bottomBar);
 const winModal = document.createElement('div');
 winModal.style.cssText = `
     position: fixed; inset: 0; z-index: 9500;
-    background: rgba(8, 5, 22, 0.88); backdrop-filter: blur(10px);
+    background: rgba(8, 5, 22, 0.95);
     display: none; align-items: center; justify-content: center; padding: 16px;
 `;
 
@@ -711,7 +711,11 @@ function syncSolvedProgressDots(): void {
 }
 
 function updateHUD(): void {
-    coinPill.innerHTML = `${svgIcon('coin', 16)} ${Math.round(displayedCoins)}`;
+    const nextCoinVal = Math.round(displayedCoins);
+        if (nextCoinVal !== lastRenderedCoinVal || displayedCoins === coins) {
+            lastRenderedCoinVal = displayedCoins === coins ? -1 : nextCoinVal;
+            coinPill.innerHTML = `${svgIcon('coin', 16)} ${nextCoinVal}`;
+        }
 
     if (activeMode === 'daily') {
         levelLabel.innerHTML = `${svgIcon('daily', 14, 'color:#3DF0FF;')} DAILY`;
@@ -803,7 +807,8 @@ function resizeCanvas(): void {
     const rect = canvasWrap.getBoundingClientRect();
     canvasCssW = Math.max(280, Math.floor(rect.width));
     canvasCssH = Math.max(240, Math.floor(rect.height));
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const isLowEndDevice = (navigator.hardwareConcurrency || 4) <= 4 || (((navigator as unknown as { deviceMemory?: number }).deviceMemory) || 4) <= 4;
+    const dpr = Math.min(window.devicePixelRatio || 1, isLowEndDevice ? 1.15 : 1.5);
 
     canvas.width = Math.floor(canvasCssW * dpr);
     canvas.height = Math.floor(canvasCssH * dpr);
@@ -2214,8 +2219,42 @@ window.addEventListener('popstate', () => {
     }
 });
 
-// --- 60fps Main Render Loop ---
+// --- Adaptive 60fps Main Render Loop (Zero-Lag Pacing) ---
+let lastFrameRenderAt = 0;
+let lastUserActiveAt = performance.now();
+let lastRenderedCoinVal = -1;
+const markActiveFrame = (): void => { lastUserActiveAt = performance.now(); };
+window.addEventListener('pointerdown', markActiveFrame, { passive: true });
+window.addEventListener('pointermove', markActiveFrame, { passive: true });
+window.addEventListener('pointerup', markActiveFrame, { passive: true });
+
 function frameLoop(now: number): void {
+    if (document.hidden) {
+        window.requestAnimationFrame(frameLoop);
+        return;
+    }
+    if (homeHub.isOpen() && displayedCoins === coins && combo.multiplier <= 1) {
+        if (now - lastFrameRenderAt < 120) {
+            window.requestAnimationFrame(frameLoop);
+            return;
+        }
+        lastFrameRenderAt = now;
+        window.requestAnimationFrame(frameLoop);
+        return;
+    }
+    const isActiveMotion =
+        flyingBalls.length > 0 ||
+        Boolean(dragGhost) ||
+        selectedTubeIdx !== null ||
+        hintMove !== null ||
+        displayedCoins !== coins ||
+        (performance.now() - lastUserActiveAt) < 1600;
+    const minIntervalMs = isActiveMotion ? 15.5 : 50;
+    if (now - lastFrameRenderAt < minIntervalMs) {
+        window.requestAnimationFrame(frameLoop);
+        return;
+    }
+    lastFrameRenderAt = now;
     if (displayedCoins !== coins) {
         const diff = coins - displayedCoins;
         if (Math.abs(diff) <= 1) {

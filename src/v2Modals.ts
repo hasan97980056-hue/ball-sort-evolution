@@ -55,7 +55,6 @@ function createBackdrop(id: string): HTMLDivElement {
     el.style.cssText = `
         position: fixed; inset: 0; z-index: 9990;
         background: rgba(6, 3, 18, 0.86);
-        backdrop-filter: blur(10px);
         display: flex; align-items: center; justify-content: center;
         padding: 16px; box-sizing: border-box;
         font-family: 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
@@ -508,7 +507,7 @@ export function openLuckyWheelModal(hooks: LuckyWheelModalHooks): void {
 
     const canvas = document.createElement('canvas');
     const size = 248;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     canvas.width = size * dpr;
     canvas.height = size * dpr;
     canvas.style.cssText = `width:${size}px;height:${size}px;display:block;`;
@@ -541,7 +540,7 @@ export function openLuckyWheelModal(hooks: LuckyWheelModalHooks): void {
         // Outer golden rim glow
         ctx.save();
         ctx.shadowColor = 'rgba(255, 196, 0, 0.45)';
-        ctx.shadowBlur = 16;
+        ctx.shadowBlur = 0;
         ctx.beginPath();
         ctx.arc(cx, cy, r + 5, 0, Math.PI * 2);
         ctx.fillStyle = '#FFD166';

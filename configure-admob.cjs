@@ -22,6 +22,13 @@ if (fs.existsSync(manifestPath)) {
     manifest = manifest.replace('<application', '<application android:allowBackup="false"');
   }
 
+  if (!manifest.includes('android:hardwareAccelerated=')) {
+    manifest = manifest.replace('<application', '<application android:hardwareAccelerated="true"');
+  }
+  if (!manifest.includes('android:largeHeap=')) {
+    manifest = manifest.replace('<application', '<application android:largeHeap="true"');
+  }
+
   if (!manifest.includes('com.google.android.gms.ads.APPLICATION_ID')) {
     const metaTag = `        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${REAL_APP_ID}"/>\n    </application>`;
     manifest = manifest.replace('</application>', metaTag);
@@ -103,7 +110,7 @@ if (fs.existsSync(path.dirname(proguardPath))) {
   console.log('✅ Generated Capacitor + AdMob R8 proguard-rules.pro');
 }
 
-// 6. Configure Release Signing + R8 Shrinking + Version 10.0.0 (versionCode 8)
+// 6. Configure Release Signing + R8 Shrinking + Version 10.0.0 (versionCode 9)
 const appBuildGradlePath = 'android/app/build.gradle';
 if (fs.existsSync(appBuildGradlePath)) {
   let appGradle = fs.readFileSync(appBuildGradlePath, 'utf8');
@@ -121,8 +128,8 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     defaultConfig {
-        versionCode 8
-        versionName "10.0.3"
+        versionCode 9
+        versionName "10.0.4"
         multiDexEnabled true
     }
     lintOptions {
@@ -158,5 +165,5 @@ android {
 `;
   appGradle += '\n' + compatBlock;
   fs.writeFileSync(appBuildGradlePath, appGradle, 'utf8');
-  console.log('✅ Configured R8 Obfuscation + Release Signing + versionCode 8 (v10.0.0)');
+  console.log('✅ Configured R8 Obfuscation + Release Signing + versionCode 9 (v10.0.0)');
 }

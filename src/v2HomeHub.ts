@@ -134,7 +134,6 @@ export function createAAAHomeHub(hooks: HomeHubHostHooks): HomeHubController {
         display: flex; align-items: center; justify-content: space-between; gap: 8px;
         padding: 8px 14px 10px; flex-shrink: 0; z-index: 5;
         background: rgba(10, 6, 28, 0.52);
-        backdrop-filter: blur(10px);
         border-bottom: 1px solid rgba(255,255,255,0.1);
     `;
 
@@ -191,8 +190,7 @@ export function createAAAHomeHub(hooks: HomeHubHostHooks): HomeHubController {
         padding: 8px 10px 8px; flex-shrink: 0; z-index: 5;
         background: rgba(10, 6, 28, 0.96);
         border-top: 1.5px solid rgba(165, 145, 255, 0.28);
-        backdrop-filter: blur(12px);
-    `;
+        `;
 
     const tabDefs: Array<{ id: HomeTabId; icon: IconName; label: string }> = [
         { id: 'home', icon: 'home', label: 'Home' },
@@ -245,8 +243,7 @@ export function createAAAHomeHub(hooks: HomeHubHostHooks): HomeHubController {
         backdrop.id = 'bse-achievements-modal';
         backdrop.style.cssText = `
             position: fixed; inset: 0; z-index: 9985;
-            background: rgba(8, 5, 22, 0.86); backdrop-filter: blur(10px);
-            display: flex; align-items: center; justify-content: center; padding: 16px;
+            background: rgba(8, 5, 22, 0.94); display: flex; align-items: center; justify-content: center; padding: 16px;
         `;
         backdrop.addEventListener('click', (e) => {
             if (e.target === backdrop) {
@@ -345,24 +342,39 @@ export function createAAAHomeHub(hooks: HomeHubHostHooks): HomeHubController {
         const pack = getActiveBallPack(meta);
         const tubeStyle = getActiveTubeStyle(meta);
 
+        const isLowEnd = (navigator.hardwareConcurrency || 4) <= 4 || (((navigator as unknown as { deviceMemory?: number }).deviceMemory) || 4) <= 4;
+        const dpr = Math.min(window.devicePixelRatio || 1, isLowEnd ? 1.1 : 1.35);
+        const ctx = canvas.getContext('2d', { alpha: false }) || canvas.getContext('2d');
+        let cachedW = 0;
+        let cachedH = 0;
+        let lastMeasureAt = 0;
+        let lastDrawAt = 0;
+
         const tick = (now: number) => {
             if (!isOpen() || currentTab !== 'home') {
                 stopLobbyAnim();
                 return;
             }
-            const rect = body.getBoundingClientRect();
-            const w = Math.max(280, Math.floor(rect.width));
-            const h = Math.max(360, Math.floor(rect.height));
-            const dpr = Math.min(window.devicePixelRatio || 1, 2);
-
-            if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
-                canvas.width = Math.floor(w * dpr);
-                canvas.height = Math.floor(h * dpr);
+            if (document.hidden || now - lastDrawAt < 42) {
+                lobbyRafId = window.requestAnimationFrame(tick);
+                return;
             }
-            const ctx = canvas.getContext('2d');
+            lastDrawAt = now;
+            if (cachedW === 0 || now - lastMeasureAt > 600) {
+                lastMeasureAt = now;
+                const rect = body.getBoundingClientRect();
+                cachedW = Math.max(280, Math.floor(rect.width));
+                cachedH = Math.max(360, Math.floor(rect.height));
+                const targetW = Math.floor(cachedW * dpr);
+                const targetH = Math.floor(cachedH * dpr);
+                if (canvas.width !== targetW || canvas.height !== targetH) {
+                    canvas.width = targetW;
+                    canvas.height = targetH;
+                }
+            }
             if (ctx) {
                 ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-                renderLobbyAmbientScene(ctx, w, h, theme, pack, tubeStyle, now);
+                renderLobbyAmbientScene(ctx, cachedW, cachedH, theme, pack, tubeStyle, now);
             }
             lobbyRafId = window.requestAnimationFrame(tick);
         };
@@ -371,11 +383,17 @@ export function createAAAHomeHub(hooks: HomeHubHostHooks): HomeHubController {
 
     function startLabHeroLoop(canvas: HTMLCanvasElement): void {
         stopLabHeroAnim();
+        let lastDrawAt = 0;
         const tick = (now: number) => {
             if (!isOpen() || currentTab !== 'lab') {
                 stopLabHeroAnim();
                 return;
             }
+            if (document.hidden || now - lastDrawAt < 33) {
+                labHeroRafId = window.requestAnimationFrame(tick);
+                return;
+            }
+            lastDrawAt = now;
             const meta = hooks.getMeta();
             const theme = STUDIO_THEMES.find(t => t.id === (previewThemeId || meta.activeTheme)) || getActiveTheme(meta);
             const pack = BALL_PACKS.find(p => p.id === (previewBallPackId || meta.activeBallPack)) || getActiveBallPack(meta);
@@ -581,7 +599,7 @@ export function createAAAHomeHub(hooks: HomeHubHostHooks): HomeHubController {
             width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
             padding: 8px 12px; border-radius: 15px;
             background: rgba(14, 9, 40, 0.78); border: 1.5px solid rgba(175, 155, 255, 0.32);
-            backdrop-filter: blur(10px); font-size: 11px; font-weight: 900;
+            font-size: 11px; font-weight: 900;
         `;
         miniStats.innerHTML = `
             <span style="display:inline-flex;align-items:center;gap:4px;color:#FFE066;">${svgIcon('star', 13)} ${totalStars} Stars</span>
@@ -597,7 +615,7 @@ export function createAAAHomeHub(hooks: HomeHubHostHooks): HomeHubController {
                 padding: 7px 12px; border-radius: 999px;
                 background: linear-gradient(90deg, rgba(140, 75, 255, 0.36), rgba(0, 210, 230, 0.22));
                 border: 1.5px solid rgba(175, 140, 255, 0.45);
-                backdrop-filter: blur(8px); font-size: 11px; font-weight: 800;
+                font-size: 11px; font-weight: 800;
             `;
             curiosity.innerHTML = `
                 <span style="display:inline-flex;align-items:center;gap:5px;color:#F3EEFF;">${svgIcon('bolt', 13, 'color:#FFE066;')} Unlock <strong style="color:#6BF6FF;">${nextUnlock.label}</strong></span>

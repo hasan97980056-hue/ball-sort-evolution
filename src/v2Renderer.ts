@@ -504,7 +504,7 @@ export class EvolutionCanvasFX {
             ctx.lineWidth = 6 * (1 - p * 0.5);
             ctx.lineCap = 'round';
             ctx.shadowColor = b.color;
-            ctx.shadowBlur = 18;
+            ctx.shadowBlur = 0;
             ctx.beginPath();
             ctx.moveTo(b.fromX, b.fromY);
             ctx.quadraticCurveTo(midX, midY, b.toX, b.toY);
@@ -527,7 +527,7 @@ export class EvolutionCanvasFX {
             ctx.strokeStyle = sr.color;
             ctx.lineWidth = 2.4 * (1 - p * 0.5);
             ctx.shadowColor = sr.color;
-            ctx.shadowBlur = 8;
+            ctx.shadowBlur = 0;
             ctx.beginPath();
             ctx.ellipse(sr.x, sr.y, rx, ry, 0, 0, Math.PI * 2);
             ctx.stroke();
@@ -550,7 +550,7 @@ export class EvolutionCanvasFX {
             ctx.strokeStyle = sw.color;
             ctx.lineWidth = sw.lineWidth;
             ctx.shadowColor = sw.color;
-            ctx.shadowBlur = 14;
+            ctx.shadowBlur = 0;
             ctx.beginPath();
             ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
             ctx.stroke();
@@ -622,7 +622,7 @@ export class EvolutionCanvasFX {
             ctx.translate(x, y);
             ctx.scale(spinScale, 1);
             ctx.shadowColor = '#FFD000';
-            ctx.shadowBlur = 10;
+            ctx.shadowBlur = 0;
             const g = ctx.createRadialGradient(-2, -2, 1, 0, 0, 8);
             g.addColorStop(0, '#FFF6B3');
             g.addColorStop(0.6, '#FFC400');
@@ -690,7 +690,7 @@ export class EvolutionCanvasFX {
                 ctx.strokeStyle = this.praiseCallout.color;
                 ctx.lineWidth = 2;
                 ctx.shadowColor = this.praiseCallout.color;
-                ctx.shadowBlur = 14;
+                ctx.shadowBlur = 0;
                 ctx.stroke();
                 ctx.shadowBlur = 0;
 
@@ -1081,7 +1081,7 @@ function renderScenicWorldBackdrop(
             ctx.globalAlpha = p.alpha * (0.4 + twinkle * 0.9);
             ctx.fillStyle = '#B8FF78';
             ctx.shadowColor = '#78FF6B';
-            ctx.shadowBlur = 8;
+            ctx.shadowBlur = 0;
             ctx.beginPath();
             ctx.arc(x, y, p.size * 0.36, 0, Math.PI * 2);
             ctx.fill();
@@ -1282,6 +1282,9 @@ export function getSlotCenter(rect: TubeRect, slotIdx: number, lifted: boolean =
  * Cat's-Eye Glass Marbles, 3D Wrapped Saturn Planets, Cut Royal Jewels, Striped Billiard Pro,
  * Frosted Candy Swirls, Cyber Holo Meridians, Dragon Plasma Cores & Imperial Gold Filigree Pearls!
  */
+const _orbSpriteCache = new Map<string, { canvas: HTMLCanvasElement; size: number }>();
+let _inOrbCacheBuild = false;
+
 export function drawStylizedBall(
     ctx: CanvasRenderingContext2D,
     cx: number,
@@ -1306,6 +1309,64 @@ export function drawStylizedBall(
 ): void {
     const sx = opts.sx ?? 1;
     const sy = opts.sy ?? 1;
+
+    const canUseOrbCache =
+        !_inOrbCacheBuild &&
+        !opts.liftedHalo &&
+        !opts.isBomb &&
+        !opts.isGoldenBonus &&
+        pack.style !== 'plasma' &&
+        !isCharacterPackStyle(pack.style) &&
+        radius >= 4 &&
+        radius <= 64;
+
+    if (canUseOrbCache) {
+        const rKey = Math.round(radius * 2) / 2;
+        const spriteDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        const key = `${pack.id}|${pack.style}|${colorId}|${rKey}|${opts.isMystery ? 1 : 0}|${opts.isIce ? 1 : 0}|${opts.isKeyColor ? 1 : 0}|${opts.colorblindMode ? 1 : 0}|${spriteDpr}`;
+        let entry = _orbSpriteCache.get(key);
+        if (!entry) {
+            if (_orbSpriteCache.size >= 180) {
+                _orbSpriteCache.clear();
+            }
+            const pad = Math.ceil(rKey * 0.45) + 4;
+            const cssSize = Math.ceil((rKey + pad) * 2);
+            const half = cssSize * 0.5;
+            const oc = document.createElement('canvas');
+            oc.width = Math.ceil(cssSize * spriteDpr);
+            oc.height = Math.ceil(cssSize * spriteDpr);
+            const octx = oc.getContext('2d');
+            if (octx) {
+                octx.setTransform(spriteDpr, 0, 0, spriteDpr, 0, 0);
+                _inOrbCacheBuild = true;
+                try {
+                    drawStylizedBall(octx, half, half, rKey, colorId, pack, {
+                        ...opts,
+                        sx: 1,
+                        sy: 1,
+                        liftedHalo: false,
+                    });
+                } finally {
+                    _inOrbCacheBuild = false;
+                }
+                entry = { canvas: oc, size: cssSize };
+                _orbSpriteCache.set(key, entry);
+            }
+        }
+        if (entry) {
+            const half = entry.size * 0.5;
+            if (sx === 1 && sy === 1) {
+                ctx.drawImage(entry.canvas, cx - half, cy - half, entry.size, entry.size);
+            } else {
+                ctx.save();
+                ctx.translate(cx, cy);
+                ctx.scale(sx, sy);
+                ctx.drawImage(entry.canvas, -half, -half, entry.size, entry.size);
+                ctx.restore();
+            }
+            return;
+        }
+    }
 
     ctx.save();
     ctx.translate(cx, cy);
@@ -1955,7 +2016,7 @@ function drawSolvedTubeSeal(
 
     ctx.save();
     ctx.shadowColor = pal.glow;
-    ctx.shadowBlur = 14;
+    ctx.shadowBlur = 0;
 
     if (tubeStyle === 'alchemy') {
         // Authentic apothecary wooden cork stopper with wax seal glow
@@ -2006,6 +2067,7 @@ function drawVaultPadlock(ctx: CanvasRenderingContext2D, rect: TubeRect, keyColo
     const cy = rect.y + rect.height * 0.48;
     const pal = keyColorId ? (BALL_PALETTE[keyColorId] || BALL_PALETTE[3]) : BALL_PALETTE[3];
     const pulse = 0.7 + 0.3 * Math.sin(now * 0.008);
+    void pulse;
 
     ctx.save();
     ctx.fillStyle = 'rgba(255, 209, 102, 0.16)';
@@ -2018,7 +2080,7 @@ function drawVaultPadlock(ctx: CanvasRenderingContext2D, rect: TubeRect, keyColo
     ctx.stroke();
 
     ctx.shadowColor = pal.glow;
-    ctx.shadowBlur = 12 * pulse;
+    ctx.shadowBlur = 0;
     ctx.fillStyle = '#FFD166';
     fillRoundedRect(ctx, cx - 12, cy - 5, 24, 20, 5);
 
@@ -2057,7 +2119,7 @@ function drawHintGuideArrow(
         ctx.globalAlpha = Math.sin(t * Math.PI) * 0.92;
         ctx.fillStyle = t < 0.5 ? '#FFE066' : '#52FFA8';
         ctx.shadowColor = '#52FFA8';
-        ctx.shadowBlur = 10;
+        ctx.shadowBlur = 0;
         ctx.beginPath();
         ctx.arc(bx, by, 2.8 + Math.sin(t * Math.PI) * 1.8, 0, Math.PI * 2);
         ctx.fill();
@@ -2074,6 +2136,33 @@ function drawHintGuideArrow(
     ctx.restore();
 }
 
+let _bgCacheCanvas: HTMLCanvasElement | null = null;
+let _bgCacheKey = '';
+
+function drawCachedScenicBackdrop(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    theme: ThemeConfig
+): void {
+    const w = Math.max(1, Math.floor(width));
+    const h = Math.max(1, Math.floor(height));
+    const key = `${theme.id}:${w}x${h}`;
+    if (!_bgCacheCanvas) {
+        _bgCacheCanvas = document.createElement('canvas');
+    }
+    if (_bgCacheKey !== key || _bgCacheCanvas.width !== w || _bgCacheCanvas.height !== h) {
+        _bgCacheCanvas.width = w;
+        _bgCacheCanvas.height = h;
+        const bctx = _bgCacheCanvas.getContext('2d', { alpha: false }) || _bgCacheCanvas.getContext('2d');
+        if (bctx) {
+            renderScenicWorldBackdrop(bctx, w, h, theme, 2400);
+            _bgCacheKey = key;
+        }
+    }
+    ctx.drawImage(_bgCacheCanvas, 0, 0, width, height);
+}
+
 export function renderEvolutionScene(
     ctx: CanvasRenderingContext2D,
     width: number,
@@ -2085,7 +2174,7 @@ export function renderEvolutionScene(
 ): void {
     ctx.save();
 
-    renderScenicWorldBackdrop(ctx, width, height, state.theme, now);
+    drawCachedScenicBackdrop(ctx, width, height, state.theme);
 
     if (state.comboMultiplier >= 2) {
         const intensity = state.comboMultiplier >= 5 ? 0.24 : state.comboMultiplier >= 3 ? 0.16 : 0.09;
@@ -2213,41 +2302,41 @@ export function renderEvolutionScene(
             strokeColor = '#FFD166';
             lineWidth = 2.8;
             ctx.shadowColor = '#FFD166';
-            ctx.shadowBlur = 10;
+            ctx.shadowBlur = 0;
         }
         if (portalColor !== undefined) {
             const pPal = BALL_PALETTE[portalColor] || BALL_PALETTE[1];
             strokeColor = pPal.glow;
             lineWidth = 3.4;
             ctx.shadowColor = pPal.glow;
-            ctx.shadowBlur = 16;
+            ctx.shadowBlur = 0;
         }
         if (isValidTarget) {
             const pulse = 0.65 + 0.35 * Math.sin(now * 0.012);
             strokeColor = `rgba(82, 255, 168, ${pulse.toFixed(2)})`;
             lineWidth = 3.1;
             ctx.shadowColor = '#52FFA8';
-            ctx.shadowBlur = 15;
+            ctx.shadowBlur = 0;
         }
         if (isSolved && tube.length > 0) {
             const sPal = BALL_PALETTE[tube[0]] || BALL_PALETTE[1];
             strokeColor = sPal.glow;
             lineWidth = 3.4;
             ctx.shadowColor = sPal.glow;
-            ctx.shadowBlur = 18;
+            ctx.shadowBlur = 0;
         }
         if (isSelected) {
             strokeColor = '#3DF0FF';
             lineWidth = 3.6;
             ctx.shadowColor = '#3DF0FF';
-            ctx.shadowBlur = 20;
+            ctx.shadowBlur = 0;
         }
         if (isHintFrom || isHintTo) {
             const pulse = 0.65 + 0.35 * Math.sin(now * 0.015);
             strokeColor = isHintFrom ? `rgba(255, 224, 102, ${pulse})` : `rgba(82, 255, 168, ${pulse})`;
             lineWidth = 4;
             ctx.shadowColor = isHintFrom ? '#FFE066' : '#52FFA8';
-            ctx.shadowBlur = 20;
+            ctx.shadowBlur = 0;
         }
 
         traceTubePath(ctx, rect, state.tubeStyle.style);
@@ -2347,7 +2436,7 @@ export function renderEvolutionScene(
             const py = rect.y + rect.height + 9;
             ctx.save();
             ctx.shadowColor = pPal.glow;
-            ctx.shadowBlur = 10;
+            ctx.shadowBlur = 0;
             ctx.fillStyle = pPal.main;
             ctx.beginPath();
             ctx.arc(cx, py, 6.8, 0, Math.PI * 2);
@@ -2375,7 +2464,7 @@ export function renderEvolutionScene(
             const accent = isHintFrom ? '#FFE066' : '#52FFA8';
             ctx.save();
             ctx.shadowColor = accent;
-            ctx.shadowBlur = 10;
+            ctx.shadowBlur = 0;
             ctx.fillStyle = 'rgba(10, 6, 28, 0.94)';
             fillRoundedRect(ctx, cx - pillW / 2, py - pillH / 2, pillW, pillH, 9);
             ctx.shadowBlur = 0;
@@ -2482,7 +2571,7 @@ export function renderLobbyAmbientScene(
     tubeStyle: TubeStyleConfig,
     now: number
 ): void {
-    renderScenicWorldBackdrop(ctx, width, height, theme, now);
+    drawCachedScenicBackdrop(ctx, width, height, theme);
 
     const tubeW = Math.min(54, Math.max(42, width * 0.13));
     const tubeH = tubeW * 3.02;
@@ -2527,7 +2616,7 @@ export function renderLobbyAmbientScene(
         ctx.strokeStyle = idx === 1 ? theme.accent : theme.tubeRim;
         ctx.lineWidth = idx === 1 ? 2.9 : 2.2;
         ctx.shadowColor = idx === 1 ? theme.accent : theme.tubeRim;
-        ctx.shadowBlur = idx === 1 ? 18 : 10;
+        ctx.shadowBlur = 0;
         ctx.stroke();
         ctx.shadowBlur = 0;
 
@@ -2595,7 +2684,7 @@ export function renderLabHeroStage(
 ): void {
     const w = 340;
     const h = 114;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
         canvas.width = Math.floor(w * dpr);
         canvas.height = Math.floor(h * dpr);
@@ -2630,7 +2719,7 @@ export function renderLabHeroStage(
         ctx.strokeStyle = idx === 1 ? theme.accent : theme.tubeRim;
         ctx.lineWidth = 2.1;
         ctx.shadowColor = idx === 1 ? theme.accent : theme.tubeRim;
-        ctx.shadowBlur = 10;
+        ctx.shadowBlur = 0;
         ctx.stroke();
         ctx.shadowBlur = 0;
 
@@ -2671,7 +2760,7 @@ export function renderLabPreviewCanvas(
 ): void {
     const w = 140;
     const h = 68;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     canvas.width = w * dpr;
     canvas.height = h * dpr;
     canvas.style.width = `${w}px`;
@@ -2720,7 +2809,7 @@ export function renderLabPreviewCanvas(
         ctx.fillStyle = styleCfg.style === 'obsidian' ? 'rgba(15,23,42,0.75)' : styleCfg.style === 'bamboo' ? 'rgba(30,90,62,0.38)' : 'rgba(255,255,255,0.13)';
         ctx.fill();
         ctx.shadowColor = stroke;
-        ctx.shadowBlur = 12;
+        ctx.shadowBlur = 0;
         ctx.strokeStyle = stroke;
         ctx.lineWidth = 2.4;
         ctx.stroke();
@@ -2748,7 +2837,7 @@ export function renderLabPreviewCanvas(
 export function renderThemePreviewCanvas(canvas: HTMLCanvasElement, theme: ThemeConfig): void {
     const w = 140;
     const h = 68;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     canvas.width = w * dpr;
     canvas.height = h * dpr;
     canvas.style.width = `${w}px`;

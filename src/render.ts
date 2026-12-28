@@ -45,7 +45,7 @@ export function drawBoard(
             if (isSelectedTube && isTopBall) {
                 ballY -= (ballRadius * 1.5); // Lift it up
                 ctx.shadowColor = COLOR_MAP[colorId] || '#FFFFFF';
-                ctx.shadowBlur = 15; // Add neon glow effect
+                ctx.shadowBlur = 0; // Add neon glow effect
             } else {
                 ctx.shadowBlur = 0; // No glow for unselected balls
             }
